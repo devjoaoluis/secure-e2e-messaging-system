@@ -30,6 +30,8 @@ class ClientSession:
     salt_srv: bytes
     writer: asyncio.StreamWriter | None = None
     peername: tuple[str, int] | None = None
+    google_sub: str | None = None  # TP4: identificador único do usuário no Google
+    email: str | None = None  # TP4: e-mail verificado
     frames_sent: int = 0
     frames_received: int = 0
     seq_counters: Dict[bytes, int] = field(default_factory=dict)
@@ -69,6 +71,8 @@ class SessionStore:
         writer: asyncio.StreamWriter | None = None,
         peername: tuple[str, int] | None = None,
         salt_srv: bytes | None = None,
+        google_sub: str | None = None,
+        email: str | None = None,
     ) -> tuple[ClientSession, ClientSession | None]:
         """Registra ou substitui uma sessão de cliente em `self.sessions`.
 
@@ -99,6 +103,8 @@ class SessionStore:
             salt_srv=effective_salt,
             writer=writer,
             peername=peername,
+            google_sub=google_sub,
+            email=email,
         )
         self.sessions[bytes(client_id)] = session
         return session, evicted

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from enum import IntEnum
+import json
 import struct
 
 from common.crypto import (
@@ -41,6 +42,9 @@ class PacketType(IntEnum):
     PEER_KEY = 0x03
     PEER_DISCONNECT = 0x04
     E2E_DATA = 0x05
+    AUTH_REQUEST = 0x06  # TP4: cliente -> servidor, ID Token do Google
+    AUTH_OK = 0x07  # TP4: servidor -> cliente, usuário autenticado
+    AUTH_FAIL = 0x08  # TP4: servidor -> cliente, autenticação recusada
 
 
 @dataclass(frozen=True)
@@ -412,3 +416,45 @@ class PeerKeyAnnouncement:
                 salt=raw[base_len:],
             )
         raise FramingError(f"Invalid PeerKeyAnnouncement length: {len(raw)} bytes.")
+
+
+# ---------------------------------------------------------------------------
+# TP4: mensagens de autenticação OIDC (trafegam dentro do túnel TLS)
+# ---------------------------------------------------------------------------
+
+MAX_ID_TOKEN_SIZE = 8192
+
+
+@dataclass(frozen=True)
+class AuthRequest:
+    """Cliente -> servidor: ID Token (JWT) do Google + nonce usado no login."""
+
+    id_token: str
+    nonce: str
+
+    def pack(self) -> bytes:
+        body = json.dumps({"id_token": self.id_token, "nonce": self.nonce}).encode("utf-8")
+        return bytes([PacketType.AUTH_REQUEST]) + body
+
+    @classmethod
+    def unpack(cls, data: bytes) -> "AuthRequest":
+        if len(data) < 2 or data[0] != PacketType.AUTH_REQUEST:
+            raise FramingError("Expected AUTH_REQUEST packet.")
+        if len(data) > MAX_ID_TOKEN_SIZE:
+            raise FramingError("AUTH_REQUEST too large.")
+        try:
+            obj = json.loads(data[1:].decode("utf-8"))
+            token, nonce = obj["id_token"], obj["nonce"]
+        except (UnicodeDecodeError, ValueError, KeyError, TypeError) as exc:
+            raise FramingError("Malformed AUTH_REQUEST body.") from exc
+        if not isinstance(token, str) or not isinstance(nonce, str):
+            raise FramingError("Malformed AUTH_REQUEST fields.")
+        return cls(id_token=token, nonce=nonce)
+
+
+def pack_auth_ok(email: str, sub: str) -> bytes:
+    return bytes([PacketType.AUTH_OK]) + json.dumps({"email": email, "sub": sub}).encode("utf-8")
+
+
+def pack_auth_fail(reason: str) -> bytes:
+    return bytes([PacketType.AUTH_FAIL]) + reason.encode("utf-8")[:200]

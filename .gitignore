@@ -218,3 +218,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# TP4: segredos e certificados
+.env
+certs-tp4/
+*.pem

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 from pathlib import Path
+import ssl
 import sys
 from typing import Callable, Optional
 import uuid
@@ -29,7 +31,10 @@ from common.crypto import (
     CryptoError,
     verify_server_handshake,
 )
+from common.config import get_setting, load_dotenv
+from common.tls import create_client_ssl_context, describe_tls
 from common.protocol import (
+    AuthRequest,
     ClientHello,
     E2EFrame,
     FramingError,
@@ -41,6 +46,10 @@ from common.protocol import (
 )
 
 logger = logging.getLogger("e2e.client")
+
+
+class AuthenticationError(Exception):
+    """O servidor recusou a autenticação OIDC (ou exigiu autenticação e não havia token)."""
 
 
 MessageCallback = Callable[[bytes, bytes], None]
@@ -58,7 +67,15 @@ class SecureMessagingClient:
         client_id: bytes | None = None,
         on_message: Optional[MessageCallback] = None,
         use_packet_type_prefix: bool = False,
+        ssl_context: ssl.SSLContext | None = None,
+        server_hostname: str | None = None,
+        id_token: str | None = None,
+        auth_nonce: str | None = None,
     ) -> None:
+        self.ssl_context = ssl_context
+        self.server_hostname = server_hostname
+        # TP4: dados de autenticação guardados no cliente (id_token, email, google_sub)
+        self.auth: dict[str, str | None] = {"id_token": id_token, "nonce": auth_nonce, "email": None, "google_sub": None}
         self.server_host = server_host
         self.server_port = server_port
         self.use_packet_type_prefix = use_packet_type_prefix
@@ -88,9 +105,29 @@ class SecureMessagingClient:
     async def connect_and_handshake(self) -> None:
         """Abre a conexão TCP, envia ClientHello e valida a prova RSA-PSS do ServerHello."""
         self._reader, self._writer = await asyncio.open_connection(
-            self.server_host, self.server_port
+            self.server_host,
+            self.server_port,
+            ssl=self.ssl_context,
+            server_hostname=(self.server_hostname or self.server_host) if self.ssl_context else None,
         )
         try:
+            logger.info("Transport: %s", describe_tls(self._writer))
+
+            # 0) TP4: autenticação OIDC (ID Token do Google) antes do handshake do TP3
+            if self.auth["id_token"]:
+                await write_tcp_frame(
+                    self._writer,
+                    AuthRequest(self.auth["id_token"], self.auth["nonce"] or "").pack(),
+                )
+                reply = await read_tcp_frame(self._reader)
+                if reply[:1] != bytes([PacketType.AUTH_OK]):
+                    reason = reply[1:].decode("utf-8", errors="replace")
+                    raise AuthenticationError(f"server rejected authentication: {reason}")
+                info = json.loads(reply[1:].decode("utf-8"))
+                self.auth["email"] = info.get("email")
+                self.auth["google_sub"] = info.get("sub")
+                logger.info("Authenticated by server as %s", self.auth["email"])
+
             # 1) Registro do Cliente: client_id (16B) + pk_client (32B)
             hello = ClientHello(
                 client_id=self.session.client_id,
@@ -288,6 +325,10 @@ async def run_interactive_cli(
     server_host: str,
     server_port: int,
     cert_path: str,
+    use_tls: bool = False,
+    tls_hostname: str | None = None,
+    ca_file: str | None = None,
+    do_login: bool = False,
 ) -> None:
     """Executa a interface de linha de comando interativa do cliente."""
 
@@ -296,11 +337,27 @@ async def run_interactive_cli(
         print(f"\n[{sender_id.hex()[:12]}] > {text}")
         print("e2e> ", end="", flush=True)
 
+    id_token = auth_nonce = None
+    if do_login:
+        from client.oidc_login import google_login  # import tardio: só necessário com --login
+
+        client_id = get_setting("GOOGLE_CLIENT_ID")
+        client_secret = get_setting("GOOGLE_CLIENT_SECRET")
+        if not client_id or not client_secret:
+            raise SystemExit("Defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no .env")
+        login = await asyncio.to_thread(google_login, client_id, client_secret)
+        id_token, auth_nonce = login.id_token, login.nonce
+        print(f"Logado como {login.identity.email}")
+
     client = SecureMessagingClient(
         server_host=server_host,
         server_port=server_port,
         pinned_cert_path=cert_path,
         on_message=_print_incoming,
+        ssl_context=create_client_ssl_context(ca_file) if use_tls else None,
+        server_hostname=tls_hostname,
+        id_token=id_token,
+        auth_nonce=auth_nonce,
     )
 
     await client.connect_and_handshake()
@@ -369,6 +426,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         required=True,
         help="Path to pinned server X.509 certificate (certs/server.crt)",
     )
+    # --- TP4 ---
+    parser.add_argument("--tls", action="store_true", help="Usa TLS 1.3 (valida cadeia e hostname)")
+    parser.add_argument("--hostname", default=None, help="Hostname do certificado TLS (ex.: escurity-es-ufc.duckdns.org)")
+    parser.add_argument("--ca-file", default=None, help="(só testes) CA local; padrão: CAs do sistema")
+    parser.add_argument("--login", action="store_true", help="Faz login Google (OAuth2/OIDC + PKCE) antes de conectar")
     return parser.parse_args(argv)
 
 
@@ -377,9 +439,20 @@ def main(argv: list[str] | None = None) -> None:
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
+    load_dotenv()
     args = parse_args(argv)
     try:
-        asyncio.run(run_interactive_cli(args.server, args.port, args.cert))
+        asyncio.run(
+            run_interactive_cli(
+                args.server,
+                args.port,
+                args.cert,
+                use_tls=args.tls,
+                tls_hostname=args.hostname,
+                ca_file=args.ca_file,
+                do_login=args.login,
+            )
+        )
     except CryptoError as exc:
         logger.error("Cryptographic verification error: %s", exc)
         sys.exit(1)
