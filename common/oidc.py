@@ -1,14 +1,3 @@
-"""Validação de ID Token OpenID Connect (Google) — usada pelo servidor e pelo cliente.
-
-Checagens feitas (TP4, seção 3.2):
-  - assinatura RS256 contra as chaves públicas (JWKS) do emissor;
-  - exp (expiração), iat (não pode ser do futuro nem velho demais);
-  - iss  = accounts.google.com ou https://accounts.google.com;
-  - aud  = client_id da aplicação registrada no Google;
-  - nonce (quando esperado);
-  - email_verified = true antes de confiar no e-mail;
-  - política opcional de domínios de e-mail autorizados.
-"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -25,7 +14,7 @@ CLOCK_LEEWAY_SECONDS = 30
 
 
 class OIDCError(Exception):
-    """Falha de autenticação OIDC. A mensagem é segura para log (nunca contém o token)."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -37,13 +26,11 @@ class Identity:
 
 
 class SigningKeyProvider(Protocol):
-    def get_signing_key(self, token: str) -> Any:  # devolve a chave pública do emissor
+    def get_signing_key(self, token: str) -> Any:
         ...
 
 
 class GoogleJWKSKeyProvider:
-    """Busca (e mantém em cache) as chaves públicas do Google pela URL JWKS."""
-
     def __init__(self, jwks_url: str = GOOGLE_JWKS_URL) -> None:
         self._client = jwt.PyJWKClient(jwks_url, cache_keys=True, lifespan=3600)
 
@@ -82,7 +69,7 @@ class IdTokenValidator:
             claims = jwt.decode(
                 id_token,
                 key=key,
-                algorithms=["RS256"],  # fixa o algoritmo: bloqueia 'none' e confusão HS256/RS256
+                algorithms=["RS256"],
                 audience=self.client_id,
                 leeway=CLOCK_LEEWAY_SECONDS,
                 options={"require": ["exp", "iat", "iss", "aud", "sub"]},
@@ -98,7 +85,6 @@ class IdTokenValidator:
         except jwt.PyJWTError as exc:
             raise OIDCError(f"invalid token: {type(exc).__name__}") from exc
 
-        # iss é conferido aqui (e não no PyJWT) porque o Google usa 2 formatos válidos.
         if claims.get("iss") not in self.issuers:
             raise OIDCError("wrong issuer (iss)")
 

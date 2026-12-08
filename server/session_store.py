@@ -30,8 +30,8 @@ class ClientSession:
     salt_srv: bytes
     writer: asyncio.StreamWriter | None = None
     peername: tuple[str, int] | None = None
-    google_sub: str | None = None  # TP4: identificador único do usuário no Google
-    email: str | None = None  # TP4: e-mail verificado
+    google_sub: str | None = None
+    email: str | None = None
     frames_sent: int = 0
     frames_received: int = 0
     seq_counters: Dict[bytes, int] = field(default_factory=dict)

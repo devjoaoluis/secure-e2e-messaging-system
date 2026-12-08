@@ -1,4 +1,3 @@
-"""Utilitários dos testes do TP4: CA/certificado TLS locais e emissor OIDC falso (sem internet)."""
 from __future__ import annotations
 
 import datetime
@@ -23,7 +22,6 @@ def _name(cn: str) -> x509.Name:
 
 
 def make_tls_files(tmp_path: Path, hostname: str = "localhost") -> tuple[Path, Path, Path]:
-    """Cria CA local + certificado de servidor (SAN=hostname). Retorna (ca.pem, cert.pem, key.pem)."""
     now = datetime.datetime.now(datetime.timezone.utc)
     ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     ca_cert = (
@@ -61,13 +59,11 @@ def make_tls_files(tmp_path: Path, hostname: str = "localhost") -> tuple[Path, P
 
 
 class FakeGoogle:
-    """Emissor OIDC de teste: gera ID Tokens assinados com uma chave RSA local."""
-
     def __init__(self) -> None:
         self.private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.public_key = self.private_key.public_key()
 
-    def get_signing_key(self, token: str):  # interface SigningKeyProvider
+    def get_signing_key(self, token: str):
         return self.public_key
 
     def validator(self, **kwargs) -> IdTokenValidator:

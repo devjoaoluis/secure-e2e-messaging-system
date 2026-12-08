@@ -1,4 +1,3 @@
-"""TP4 — integração TLS 1.3 + autenticação OIDC + handshake/E2E do TP3."""
 import asyncio
 import ssl
 
@@ -76,7 +75,6 @@ def test_tls13_auth_and_e2e_message_roundtrip(tls_files, rsa_material):
                 await asyncio.sleep(0.02)
             assert inbox == [(alice.client_id, b"oi bob")]
 
-            # identidade registrada na tabela de sessões do servidor (seção 5.1 do TP4)
             sess = server.session_store.get_session(alice.client_id)
             assert (sess.google_sub, sess.email) == ("alice", "alice@gmail.com")
         finally:
@@ -148,7 +146,7 @@ def test_client_refuses_tls12(tls_files, rsa_material):
         await server.start()
         ctx = ssl.create_default_context(cafile=str(tls_files[0]))
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        ctx.maximum_version = ssl.TLSVersion.TLSv1_2   # cliente antigo só fala 1.2
+        ctx.maximum_version = ssl.TLSVersion.TLSv1_2
         c = _client(server, tls_files, rsa_material, google.token(), ctx=ctx)
         try:
             with pytest.raises((ssl.SSLError, ConnectionError, OSError)):
@@ -177,7 +175,7 @@ def test_client_rejects_untrusted_ca(tls_files, rsa_material, tmp_path):
         google = FakeGoogle()
         server = _server(tls_files, rsa_material, google)
         await server.start()
-        other_ca, _, _ = make_tls_files(tmp_path, HOST)  # CA diferente da do servidor
+        other_ca, _, _ = make_tls_files(tmp_path, HOST)
         c = _client(server, tls_files, rsa_material, google.token(), ctx=create_client_ssl_context(other_ca))
         try:
             with pytest.raises(ssl.SSLCertVerificationError):
@@ -202,7 +200,6 @@ def test_plaintext_client_cannot_talk_to_tls_server(tls_files, rsa_material):
 
 
 def test_tls_hides_metadata_from_a_sniffer(tls_files, rsa_material):
-    """Um proxy 'espião' no meio: sem TLS vê client_id e pk_C; com TLS não vê nada disso."""
     async def sniff(use_tls):
         google = FakeGoogle()
         server = _server(tls_files, rsa_material, google if use_tls else None, tls=use_tls)
@@ -240,7 +237,7 @@ def test_tls_hides_metadata_from_a_sniffer(tls_files, rsa_material):
 
     async def run():
         plain, cid, pk = await sniff(False)
-        assert cid in plain and pk in plain          # sem TLS: metadados expostos
+        assert cid in plain and pk in plain
         secure, cid, pk = await sniff(True)
-        assert cid not in secure and pk not in secure  # com TLS: nada legível
+        assert cid not in secure and pk not in secure
     asyncio.run(run())

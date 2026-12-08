@@ -49,7 +49,7 @@ logger = logging.getLogger("e2e.client")
 
 
 class AuthenticationError(Exception):
-    """O servidor recusou a autenticação OIDC (ou exigiu autenticação e não havia token)."""
+    pass
 
 
 MessageCallback = Callable[[bytes, bytes], None]
@@ -74,7 +74,6 @@ class SecureMessagingClient:
     ) -> None:
         self.ssl_context = ssl_context
         self.server_hostname = server_hostname
-        # TP4: dados de autenticação guardados no cliente (id_token, email, google_sub)
         self.auth: dict[str, str | None] = {"id_token": id_token, "nonce": auth_nonce, "email": None, "google_sub": None}
         self.server_host = server_host
         self.server_port = server_port
@@ -113,7 +112,6 @@ class SecureMessagingClient:
         try:
             logger.info("Transport: %s", describe_tls(self._writer))
 
-            # 0) TP4: autenticação OIDC (ID Token do Google) antes do handshake do TP3
             if self.auth["id_token"]:
                 await write_tcp_frame(
                     self._writer,
@@ -339,7 +337,7 @@ async def run_interactive_cli(
 
     id_token = auth_nonce = None
     if do_login:
-        from client.oidc_login import google_login  # import tardio: só necessário com --login
+        from client.oidc_login import google_login
 
         client_id = get_setting("GOOGLE_CLIENT_ID")
         client_secret = get_setting("GOOGLE_CLIENT_SECRET")
@@ -426,7 +424,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         required=True,
         help="Path to pinned server X.509 certificate (certs/server.crt)",
     )
-    # --- TP4 ---
     parser.add_argument("--tls", action="store_true", help="Usa TLS 1.3 (valida cadeia e hostname)")
     parser.add_argument("--hostname", default=None, help="Hostname do certificado TLS (ex.: escurity-es-ufc.duckdns.org)")
     parser.add_argument("--ca-file", default=None, help="(só testes) CA local; padrão: CAs do sistema")

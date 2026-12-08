@@ -418,17 +418,11 @@ class PeerKeyAnnouncement:
         raise FramingError(f"Invalid PeerKeyAnnouncement length: {len(raw)} bytes.")
 
 
-# ---------------------------------------------------------------------------
-# TP4: mensagens de autenticação OIDC (trafegam dentro do túnel TLS)
-# ---------------------------------------------------------------------------
-
 MAX_ID_TOKEN_SIZE = 8192
 
 
 @dataclass(frozen=True)
 class AuthRequest:
-    """Cliente -> servidor: ID Token (JWT) do Google + nonce usado no login."""
-
     id_token: str
     nonce: str
 

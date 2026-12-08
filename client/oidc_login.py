@@ -1,12 +1,3 @@
-"""Login com Google: OAuth 2.0 Authorization Code + PKCE (S256) com redirect em loopback.
-
-Fluxo (aplicativo "Desktop" do Google):
-  1. gera code_verifier/code_challenge (PKCE), state e nonce aleatórios;
-  2. abre o navegador em accounts.google.com com scope "openid email profile";
-  3. recebe o `code` em http://127.0.0.1:<porta>/ e confere o `state` (anti-CSRF);
-  4. troca code + code_verifier por tokens em oauth2.googleapis.com/token (HTTPS);
-  5. valida o ID Token (assinatura JWKS, iss, aud, exp, iat, nonce, email_verified).
-"""
 from __future__ import annotations
 
 import base64
@@ -36,7 +27,6 @@ class LoginResult:
 
 
 def generate_pkce() -> tuple[str, str]:
-    """Retorna (code_verifier, code_challenge) conforme RFC 7636 (método S256)."""
     verifier = base64.urlsafe_b64encode(secrets.token_bytes(64)).rstrip(b"=").decode("ascii")
     return verifier, pkce_challenge(verifier)
 
@@ -65,7 +55,7 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
     result: dict[str, str] = {}
     done = threading.Event()
 
-    def do_GET(self) -> None:  # noqa: N802 (nome exigido pelo http.server)
+    def do_GET(self) -> None:
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         if "code" in query or "error" in query:
             type(self).result = {k: v[0] for k, v in query.items()}
@@ -78,7 +68,7 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body.encode("utf-8"))
 
-    def log_message(self, *args) -> None:  # silencia o log (a URL contém o code)
+    def log_message(self, *args) -> None:
         return
 
 
@@ -87,8 +77,6 @@ def exchange_code(client_id: str, client_secret: str, code: str, redirect_uri: s
         {
             "code": code,
             "client_id": client_id,
-            # Para clientes "Desktop" o Google exige o client_secret no endpoint de token,
-            # mesmo com PKCE (ele não é tratado como segredo de verdade nesse tipo de app).
             "client_secret": client_secret,
             "redirect_uri": redirect_uri,
             "grant_type": "authorization_code",

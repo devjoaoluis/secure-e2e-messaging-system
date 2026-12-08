@@ -121,7 +121,6 @@ class RelayServer:
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> Identity:
-        """TP4 (passo 2 do fluxo): exige o ID Token do Google ANTES do handshake do TP3."""
         assert self.id_token_validator is not None
         try:
             raw = await asyncio.wait_for(read_tcp_frame(reader), timeout=self.auth_timeout)
@@ -408,7 +407,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="certs/server.key",
         help="Caminho para a chave privada RSA do servidor (padrão: certs/server.key)",
     )
-    # --- TP4 ---
     parser.add_argument("--tls-cert", default=None, help="TLS: fullchain.pem (Let's Encrypt). Env: TLS_CERT_FILE")
     parser.add_argument("--tls-key", default=None, help="TLS: privkey.pem. Env: TLS_KEY_FILE")
     parser.add_argument("--google-client-id", default=None, help="OIDC: Client ID do Google. Env: GOOGLE_CLIENT_ID")

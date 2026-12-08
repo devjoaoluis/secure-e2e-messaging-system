@@ -1,4 +1,3 @@
-"""TP4 — validação do ID Token OIDC: cada ataque/erro deve ser REJEITADO."""
 import time
 
 import jwt
@@ -55,7 +54,6 @@ def test_alg_none_rejected(google):
 
 
 def test_hs256_key_confusion_rejected(google):
-    # Atacante assina com HS256 usando algo conhecido: o validador só aceita RS256.
     forged = jwt.encode({"iss": "https://accounts.google.com", "aud": CLIENT_ID, "sub": "1",
                          "iat": int(time.time()), "exp": int(time.time()) + 600,
                          "email": "x@gmail.com", "email_verified": True}, key="segredo", algorithm="HS256")
